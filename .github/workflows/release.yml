@@ -9,7 +9,10 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on:
+      - codebuild-replai-github-runners-${{ github.run_id }}-${{ github.run_attempt }}
+      - release
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
       # One zip per skill with the skill folder at the top level: the layout Claude.ai's skill upload expects.
