@@ -16,12 +16,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # One zip per skill with the skill folder at the top level: the layout Claude.ai's skill upload expects.
+      # python3 -m zipfile replaces zip, which is absent from the Lambda image.
       - run: |
           mkdir dist
           for dir in skills/*/*/; do
             name="$(basename "$dir")"
-            (cd "$(dirname "$dir")" && zip -r "$GITHUB_WORKSPACE/dist/$name.zip" "$name" -x '*.DS_Store')
+            (cd "$(dirname "$dir")" && python3 -m zipfile -c "$GITHUB_WORKSPACE/dist/$name.zip" "$name")
           done
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.zip --generate-notes
-        env:
+      # Lambda compute images ship curl + jq but not the gh CLI.
+      - env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upload_url=$(jq -n --arg tag "$GITHUB_REF_NAME" '{tag_name: $tag, name: $tag, generate_release_notes: true}' |
+            curl -sSfL -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              --data-binary @- \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases" | jq -r '.upload_url' | sed 's/{?name,label}//')
+          for file in dist/*.zip; do
+            curl -sSfL -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Content-Type: application/zip" \
+              --data-binary "@${file}" \
+              "${upload_url}?name=$(basename "${file}")" > /dev/null
+          done
